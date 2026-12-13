@@ -46,9 +46,38 @@ def save_last_params(params):
         pass
 
 
+DEFAULT_NAMING = {
+    "tube_a": "A",          # tên ống thứ 2 (theo thời điểm)
+    "tube_b": "S",          # tên ống thứ 3 (theo thời điểm)
+    "subject_prefix": "S",  # ký hiệu người tình nguyện, ví dụ S01
+    "time_prefix": "T",     # ký hiệu thời điểm, ví dụ T00
+}
+
+
+def clean_naming(naming):
+    """Fill missing/blank values with defaults and strip whitespace."""
+    result = {}
+    for key, default in DEFAULT_NAMING.items():
+        value = str((naming or {}).get(key, default)).strip()
+        result[key] = value if value else default
+    return result
+
+
+def data_label(study_code, period, sub, tp, naming, suffix=""):
+    return {
+        'is_header': False,
+        'Study_Code': f"{study_code} - Per {period}",
+        'Subject_Time': f"{naming['subject_prefix']}{sub:02d} - {naming['time_prefix']}{tp}",
+        'Tube_ID': f"{period}.{sub:02d}.{tp}{suffix}"
+    }
+
+
 @st.cache_data
-def build_label_data(study_code, num_subjects, num_timepoints, num_periods, page_size):
+def build_label_data(study_code, num_subjects, num_timepoints, num_periods, page_size,
+                     tube_a="A", tube_b="S", subject_prefix="S", time_prefix="T"):
     """Build the full ordered list of label dicts (headers + data), padded to full pages."""
+    naming = {"tube_a": tube_a, "tube_b": tube_b,
+              "subject_prefix": subject_prefix, "time_prefix": time_prefix}
     all_labels = []
     subjects = range(1, num_subjects + 1)
     timepoints = [f"{i:02d}" for i in range(num_timepoints)]
@@ -64,55 +93,28 @@ def build_label_data(study_code, num_subjects, num_timepoints, num_periods, page
         })
         for sub in subjects:
             for tp in timepoints:
-                all_labels.append({
-                    'is_header': False,
-                    'Study_Code': f"{study_code} - Per {period}",
-                    'Subject_Time': f"S{sub:02d} - T{tp}",
-                    'Tube_ID': f"{period}.{sub:02d}.{tp}"
-                })
+                all_labels.append(data_label(study_code, period, sub, tp, naming))
         while len(all_labels) % page_size != 0:
             all_labels.append(None)
 
-        # BẢN 2: ỐNG A (sort theo thời điểm)
-        all_labels.append({
-            'is_header': True,
-            'line1': f"GIAI DOAN {period}",
-            'line2': "ONG A",
-            'line3': "(Theo thoi diem)"
-        })
-        for tp in timepoints:
-            for sub in subjects:
-                all_labels.append({
-                    'is_header': False,
-                    'Study_Code': f"{study_code} - Per {period}",
-                    'Subject_Time': f"S{sub:02d} - T{tp}",
-                    'Tube_ID': f"{period}.{sub:02d}.{tp}_A"
-                })
-        while len(all_labels) % page_size != 0:
-            all_labels.append(None)
-
-        # BẢN 3: ỐNG S (sort theo thời điểm)
-        all_labels.append({
-            'is_header': True,
-            'line1': f"GIAI DOAN {period}",
-            'line2': "ONG S",
-            'line3': "(Theo thoi diem)"
-        })
-        for tp in timepoints:
-            for sub in subjects:
-                all_labels.append({
-                    'is_header': False,
-                    'Study_Code': f"{study_code} - Per {period}",
-                    'Subject_Time': f"S{sub:02d} - T{tp}",
-                    'Tube_ID': f"{period}.{sub:02d}.{tp}_S"
-                })
-        while len(all_labels) % page_size != 0:
-            all_labels.append(None)
+        # BẢN 2 & 3: ỐNG A / ỐNG S (hoặc tên tuỳ chỉnh) - sort theo thời điểm
+        for tube_name in (tube_a, tube_b):
+            all_labels.append({
+                'is_header': True,
+                'line1': f"GIAI DOAN {period}",
+                'line2': f"ONG {tube_name}",
+                'line3': "(Theo thoi diem)"
+            })
+            for tp in timepoints:
+                for sub in subjects:
+                    all_labels.append(data_label(study_code, period, sub, tp, naming, f"_{tube_name}"))
+            while len(all_labels) % page_size != 0:
+                all_labels.append(None)
 
     return all_labels
 
 
-def build_preview_sample(study_code, num_subjects, num_timepoints, page_size):
+def build_preview_sample(study_code, num_subjects, num_timepoints, page_size, naming):
     """Build just enough labels (one page) to check the layout - stops early, no
     need to walk every subject/timepoint like the full PDF data does."""
     labels = [{
@@ -127,12 +129,7 @@ def build_preview_sample(study_code, num_subjects, num_timepoints, page_size):
         for tp in range(num_timepoints):
             if len(labels) >= page_size:
                 break
-            labels.append({
-                'is_header': False,
-                'Study_Code': f"{study_code} - Per 1",
-                'Subject_Time': f"S{sub:02d} - T{tp:02d}",
-                'Tube_ID': f"1.{sub:02d}.{tp:02d}"
-            })
+            labels.append(data_label(study_code, 1, sub, f"{tp:02d}", naming))
     labels += [None] * (page_size - len(labels))
     return labels[:page_size]
 
@@ -186,10 +183,14 @@ def render_pdf(all_labels, layout):
     return buffer
 
 
-def generate_be_labels(study_code, num_subjects, num_timepoints, num_periods, layout):
+def generate_be_labels(study_code, num_subjects, num_timepoints, num_periods, layout, naming=None):
     """Generate BE labels and return PDF as bytes."""
+    naming = clean_naming(naming)
     page_size = layout["cols"] * layout["rows"]
-    all_labels = build_label_data(study_code, num_subjects, num_timepoints, num_periods, page_size)
+    all_labels = build_label_data(
+        study_code, num_subjects, num_timepoints, num_periods, page_size,
+        naming["tube_a"], naming["tube_b"], naming["subject_prefix"], naming["time_prefix"]
+    )
     return render_pdf(all_labels, layout)
 
 
@@ -314,12 +315,47 @@ with col2:
         help=f"Tự động tạo từ T00 đến T(n-1)"
     )
 
+# Tuỳ chỉnh tên nhãn (ví dụ đổi Ống S thành Ống R)
+saved_naming = clean_naming(last_params.get("naming"))
+with st.expander("🏷️ Tuỳ chỉnh tên nhãn"):
+    st.caption(
+        "Đổi tên các loại ống và ký hiệu trên nhãn. Ví dụ đổi Ống **S** thành Ống **R** "
+        "thì tiêu đề sẽ là \"ONG R\" và mã ống có hậu tố \"_R\". Để trống = dùng mặc định."
+    )
+    n1, n2 = st.columns(2)
+    with n1:
+        tube_a = st.text_input("Tên ống thứ 2 (mặc định A)", value=saved_naming["tube_a"], max_chars=10)
+        subject_prefix = st.text_input(
+            "Ký hiệu người tình nguyện (mặc định S)", value=saved_naming["subject_prefix"], max_chars=5,
+            help="Dùng trong dòng giữa của nhãn, ví dụ S01 - T00"
+        )
+    with n2:
+        tube_b = st.text_input("Tên ống thứ 3 (mặc định S)", value=saved_naming["tube_b"], max_chars=10)
+        time_prefix = st.text_input(
+            "Ký hiệu thời điểm (mặc định T)", value=saved_naming["time_prefix"], max_chars=5,
+            help="Dùng trong dòng giữa của nhãn, ví dụ S01 - T00"
+        )
+    if st.button("↺ Khôi phục tên mặc định"):
+        last_params["naming"] = dict(DEFAULT_NAMING)
+        save_last_params(last_params)
+        st.rerun()
+
+naming = clean_naming({
+    "tube_a": tube_a.upper(),
+    "tube_b": tube_b.upper(),
+    "subject_prefix": subject_prefix,
+    "time_prefix": time_prefix,
+})
+if naming["tube_a"] == naming["tube_b"]:
+    st.warning("⚠️ Tên ống thứ 2 và thứ 3 đang trùng nhau - mã ống của hai bản sẽ giống hệt nhau.")
+
 # Ghi nhớ thông số hiện tại để lần sau mở app sẽ tự điền lại
 save_last_params({
     "study_code": study_code,
     "num_subjects": num_subjects,
     "num_periods": num_periods,
     "num_timepoints": num_timepoints,
+    "naming": naming,
 })
 
 # Hiển thị thông tin tổng quan
@@ -329,7 +365,7 @@ st.subheader("📋 Thông tin tổng quan")
 total_tubes = num_subjects * num_timepoints * num_periods
 col_a, col_b, col_c = st.columns(3)
 col_a.metric("Tổng số ống (mỗi loại)", f"{num_subjects * num_timepoints * num_periods:,}")
-col_b.metric("Thời điểm", f"T00 → T{num_timepoints - 1:02d}")
+col_b.metric("Thời điểm", f"{naming['time_prefix']}00 → {naming['time_prefix']}{num_timepoints - 1:02d}")
 col_c.metric("Tổng nhãn (×3 bản)", f"{total_tubes * 3:,}")
 
 # Khổ nhãn - mặc định ổn định (Tomy A4 5x6), có thể bật tuỳ chỉnh thử nghiệm
@@ -398,7 +434,7 @@ st.subheader("👁️ Xem trước nhãn")
 st.caption("Xem trang đầu tiên (Ống Tổng - Giai đoạn 1) để kiểm tra bố cục và cỡ chữ trước khi in.")
 
 preview_code = study_code.strip() if study_code.strip() else "(chưa nhập)"
-preview_labels = build_preview_sample(preview_code, num_subjects, num_timepoints, page_size)
+preview_labels = build_preview_sample(preview_code, num_subjects, num_timepoints, page_size, naming)
 render_label_page(preview_labels, layout)
 
 st.divider()
@@ -408,7 +444,8 @@ current_key = (
     f"{study_code}_{num_subjects}_{num_timepoints}_{num_periods}_"
     f"{layout['cols']}_{layout['rows']}_{layout['label_width_mm']}_{layout['label_height_mm']}_"
     f"{layout['margin_x_mm']}_{layout['margin_y_mm']}_{layout['spacing_x_mm']}_{layout['spacing_y_mm']}_"
-    f"{layout['font_header']}_{layout['font_header_sub']}_{layout['font_data']}"
+    f"{layout['font_header']}_{layout['font_header_sub']}_{layout['font_data']}_"
+    f"{naming['tube_a']}_{naming['tube_b']}_{naming['subject_prefix']}_{naming['time_prefix']}"
 )
 if st.session_state.get("last_key") != current_key:
     st.session_state.pdf_buffer = None
@@ -426,7 +463,8 @@ if st.button("🖨️ Tạo PDF", type="primary", use_container_width=True):
                     num_subjects,
                     num_timepoints,
                     num_periods,
-                    layout
+                    layout,
+                    naming
                 )
                 st.session_state.pdf_buffer = pdf_buffer.getvalue()
                 st.session_state.pdf_filename = f"Nhan_{study_code.strip()}_{num_periods}Periods.pdf"
@@ -445,4 +483,4 @@ if st.session_state.pdf_buffer is not None:
     )
 
 st.divider()
-st.caption("Mỗi giai đoạn gồm 3 bản nhãn: Ống Tổng (theo đối tượng), Ống A (theo thời điểm), Ống S (theo thời điểm). Khổ giấy mặc định: Tomy A4 – 5×6 nhãn/tờ.")
+st.caption(f"Mỗi giai đoạn gồm 3 bản nhãn: Ống Tổng (theo đối tượng), Ống {naming['tube_a']} (theo thời điểm), Ống {naming['tube_b']} (theo thời điểm). Khổ giấy mặc định: Tomy A4 – 5×6 nhãn/tờ.")
