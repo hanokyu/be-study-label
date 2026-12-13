@@ -22,6 +22,9 @@ Mỗi giai đoạn (period) gồm 3 bản nhãn:
   > Lưu ý: nếu chạy trên nền tảng hosting có filesystem tạm thời (ví dụ Streamlit
   > Community Cloud), file này có thể bị xóa khi app khởi động lại/redeploy. Khi chạy
   > trên máy cá nhân (`streamlit run`), thông số sẽ được giữ lại lâu dài.
+- **Tuỳ chỉnh tên nhãn**: đổi tên ống thứ 2 / thứ 3 (mặc định A / S) và ký hiệu người
+  tình nguyện / thời điểm (mặc định S / T). Ví dụ đổi Ống S thành Ống R thì tiêu đề in
+  "ONG R" và mã ống có hậu tố `_R`. Tên tuỳ chỉnh được ghi nhớ cùng các thông số khác.
 - **Tuỳ chỉnh khổ nhãn (thử nghiệm)**: mục riêng, tắt theo mặc định, cho phép đổi số
   cột/hàng mỗi trang, kích thước nhãn, khoảng cách và cỡ chữ để dùng với các loại giấy
   tem khác ngoài Tomy A4 5×6. Có tuỳ chọn tự động co cỡ chữ theo kích thước nhãn để
